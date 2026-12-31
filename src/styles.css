@@ -225,6 +225,7 @@ body {
 /* ---------- Settings card ---------- */
 
 .settings-card {
+  position: relative;
   gap: 9px;
 }
 
@@ -259,27 +260,54 @@ body {
   color: var(--muted);
 }
 
-input[type="time"] {
-  background: var(--surface);
+.time-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.time-field.disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+.step-btn {
+  width: 22px;
+  height: 26px;
+  padding: 0;
+  border-radius: 7px;
   border: 1px solid var(--surface-border);
-  border-radius: 8px;
-  padding: 3px 6px;
-  height: 28px;
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.step-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text);
+}
+
+.time-display {
+  min-width: 52px;
+  height: 26px;
+  padding: 0 4px;
+  border-radius: 7px;
+  border: 1px solid var(--surface-border);
+  background: var(--surface);
   color: var(--text);
   font: inherit;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
-  color-scheme: dark;
-  outline: none;
+  cursor: pointer;
   transition: border-color 0.15s ease;
 }
 
-input[type="time"]:focus {
-  border-color: color-mix(in srgb, var(--accent, #60a5fa) 70%, transparent);
-}
-
-input[type="time"]:disabled {
-  opacity: 0.4;
+.time-display:hover {
+  border-color: color-mix(in srgb, #60a5fa 60%, transparent);
 }
 
 .check {
@@ -295,13 +323,78 @@ input[type="time"]:disabled {
   gap: 4px;
 }
 
-.lunch-times input[type="time"] {
-  width: 86px;
-}
-
 .dash {
   color: var(--faint);
   font-size: 12px;
+}
+
+/* ---------- Time picker sheet ---------- */
+
+.picker-sheet {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(160deg, #1b2030, #0c0f17);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.picker-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.picker-current {
+  text-align: center;
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.picker-columns {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.picker-col {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-right: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+}
+
+.picker-option {
+  flex-shrink: 0;
+  height: 26px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.picker-option:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.picker-option.selected {
+  background: color-mix(in srgb, #60a5fa 26%, transparent);
+  color: var(--text);
+  font-weight: 600;
 }
 
 .day-chips {
@@ -372,4 +465,12 @@ input[type="checkbox"] {
 
 .text-btn.danger:hover {
   background: rgba(251, 113, 133, 0.14);
+}
+
+.text-btn.primary {
+  color: #60a5fa;
+}
+
+.text-btn.primary:hover {
+  background: rgba(96, 165, 250, 0.14);
 }

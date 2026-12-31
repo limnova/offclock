@@ -10,16 +10,26 @@ import { load, type Store } from "@tauri-apps/plugin-store";
 import {
   DEFAULT_SCHEDULE,
   evaluate,
-  isValidTime,
+  normalizeSchedule,
+  replaceTimePart,
+  shiftTime,
   validateSchedule,
   type Phase,
   type PostWorkChoice,
   type Schedule,
 } from "./schedule";
+import {
+  choiceForDate,
+  localDateKey,
+  normalizeRecords,
+  withChoice,
+  type Records,
+} from "./records";
 import "./styles.css";
 
 const CLOCK_SIZE = { width: 320, height: 184 };
 const SETTINGS_SIZE = { width: 320, height: 320 };
+const POSITION_SAVE_DELAY = 300;
 
 const PHASE_LABELS: Record<Phase, string> = {
   "before-work": "待上班",
@@ -30,11 +40,6 @@ const PHASE_LABELS: Record<Phase, string> = {
   "off-day": "休息日",
 };
 
-interface DailyRecord {
-  choice: PostWorkChoice;
-  decidedAt: number;
-}
-
 const appWindow = getCurrentWindow();
 
 function byId<T extends HTMLElement>(id: string): T {
@@ -42,6 +47,28 @@ function byId<T extends HTMLElement>(id: string): T {
   if (!node) throw new Error(`Missing element #${id}`);
   return node as T;
 }
+
+const pad2 = (value: number) => String(value).padStart(2, "0");
+
+function setText(node: HTMLElement, text: string): void {
+  if (node.textContent !== text) node.textContent = text;
+}
+
+function setHidden(node: HTMLElement, hidden: boolean): void {
+  node.classList.toggle("hidden", hidden);
+}
+
+function setPressed(button: HTMLElement, pressed: boolean): void {
+  button.classList.toggle("active", pressed);
+  const value = String(pressed);
+  if (button.getAttribute("aria-pressed") !== value) button.setAttribute("aria-pressed", value);
+}
+
+function setWidth(node: HTMLElement, width: string): void {
+  if (node.style.width !== width) node.style.width = width;
+}
+
+// ---------- Elements ----------
 
 const clockCard = byId<HTMLElement>("clock-card");
 const settingsView = byId<HTMLElement>("settings-view");
@@ -58,96 +85,220 @@ const workStartLabel = byId("work-start-label");
 const workEndLabel = byId("work-end-label");
 const formError = byId("form-error");
 
-const inputWorkStart = byId<HTMLInputElement>("input-work-start");
-const inputWorkEnd = byId<HTMLInputElement>("input-work-end");
+type TimeFieldKey = "workStart" | "workEnd" | "lunchStart" | "lunchEnd";
+
+const TIME_FIELD_KEYS: TimeFieldKey[] = ["workStart", "workEnd", "lunchStart", "lunchEnd"];
+const TIME_FIELD_TITLES: Record<TimeFieldKey, string> = {
+  workStart: "上班时间",
+  workEnd: "下班时间",
+  lunchStart: "午休开始",
+  lunchEnd: "午休结束",
+};
+
+function queryTimeField(key: TimeFieldKey): HTMLElement {
+  const node = document.querySelector<HTMLElement>(`.time-field[data-field="${key}"]`);
+  if (!node) throw new Error(`Missing time field ${key}`);
+  return node;
+}
+
+const timeFields = Object.fromEntries(TIME_FIELD_KEYS.map((key) => [key, queryTimeField(key)])) as Record<
+  TimeFieldKey,
+  HTMLElement
+>;
+
 const inputLunchEnabled = byId<HTMLInputElement>("input-lunch-enabled");
-const inputLunchStart = byId<HTMLInputElement>("input-lunch-start");
-const inputLunchEnd = byId<HTMLInputElement>("input-lunch-end");
 const inputAlwaysOnTop = byId<HTMLInputElement>("input-always-on-top");
 const dayChips = Array.from(document.querySelectorAll<HTMLButtonElement>(".day-chip"));
 
-let schedule: Schedule = { ...DEFAULT_SCHEDULE };
-let alwaysOnTop = true;
+const openSettingsBtn = byId<HTMLButtonElement>("open-settings");
+const closeSettingsBtn = byId<HTMLButtonElement>("close-settings");
+const quitBtn = byId<HTMLButtonElement>("quit-app");
+
+const pickerSheet = byId("picker-sheet");
+const pickerTitle = byId("picker-title");
+const pickerCurrent = byId("picker-current");
+const pickerHours = byId("picker-hours");
+const pickerMinutes = byId("picker-minutes");
+const pickerDone = byId<HTMLButtonElement>("picker-done");
+
+// ---------- State ----------
+
 let store: Store;
-let settingsOpen = false;
-let clockPositionBeforeSettings: PhysicalPosition | null = null;
-let records: Record<string, DailyRecord> = {};
+let schedule: Schedule = DEFAULT_SCHEDULE;
+let alwaysOnTop = true;
+let records: Records = {};
 let currentDateKey = "";
 let postWorkChoice: PostWorkChoice | null = null;
+let settingsOpen = false;
+let clockPositionBeforeSettings: PhysicalPosition | null = null;
+let settingsTransition: Promise<void> = Promise.resolve();
 
-const pad2 = (value: number) => String(value).padStart(2, "0");
-
-function localDateKey(date: Date): string {
-  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
-}
-
-function setText(node: HTMLElement, text: string): void {
-  if (node.textContent !== text) node.textContent = text;
-}
-
-function sanitizeSchedule(raw: Partial<Schedule> | null | undefined): Schedule {
-  const merged: Schedule = { ...DEFAULT_SCHEDULE, ...(raw ?? {}) };
-  const workdays = Array.isArray(merged.workdays)
-    ? merged.workdays.filter((day) => Number.isInteger(day) && day >= 0 && day <= 6)
-    : DEFAULT_SCHEDULE.workdays;
-  const candidate: Schedule = {
-    workStart: isValidTime(merged.workStart) ? merged.workStart : DEFAULT_SCHEDULE.workStart,
-    workEnd: isValidTime(merged.workEnd) ? merged.workEnd : DEFAULT_SCHEDULE.workEnd,
-    lunchEnabled: Boolean(merged.lunchEnabled),
-    lunchStart: isValidTime(merged.lunchStart) ? merged.lunchStart : DEFAULT_SCHEDULE.lunchStart,
-    lunchEnd: isValidTime(merged.lunchEnd) ? merged.lunchEnd : DEFAULT_SCHEDULE.lunchEnd,
-    workdays: [...new Set(workdays)].sort((a, b) => a - b),
-  };
-  return validateSchedule(candidate) === null ? candidate : { ...DEFAULT_SCHEDULE };
+function save(key: string, value: unknown): void {
+  void store.set(key, value).catch((error) => console.error(`Failed to save "${key}"`, error));
 }
 
 // ---------- Clock rendering ----------
 
+function refreshDailyChoice(now: Date): void {
+  const dateKey = localDateKey(now);
+  if (dateKey === currentDateKey) return;
+  currentDateKey = dateKey;
+  postWorkChoice = choiceForDate(records, dateKey);
+}
+
 function renderClock(): void {
   const now = new Date();
-  const dateKey = localDateKey(now);
-  if (dateKey !== currentDateKey) {
-    currentDateKey = dateKey;
-    postWorkChoice = records[dateKey]?.choice ?? null;
-  }
+  refreshDailyChoice(now);
 
   const state = evaluate(now, schedule, postWorkChoice);
   const afterWork = state.phase === "overtime" || state.phase === "off-work";
-  clockCard.dataset.phase = state.phase;
+  const isOvertime = state.phase === "overtime";
+
+  if (clockCard.dataset.phase !== state.phase) clockCard.dataset.phase = state.phase;
   setText(clockTime, `${pad2(now.getHours())}:${pad2(now.getMinutes())}`);
   setText(clockSeconds, pad2(now.getSeconds()));
   setText(statusText, PHASE_LABELS[state.phase]);
   setText(countdownLabel, state.targetLabel);
-  setText(countdownValue, state.phase === "overtime" ? `+${state.countdownText}` : state.countdownText);
-  postWorkActions.classList.toggle("hidden", !afterWork);
-  countdownValue.classList.toggle("hidden", state.phase === "off-work");
-  chooseOvertimeBtn.classList.toggle("active", state.phase === "overtime");
-  chooseOffBtn.classList.toggle("active", state.phase === "off-work" && postWorkChoice === "off");
-  progressFill.style.width = `${(state.progress * 100).toFixed(1)}%`;
+  setText(countdownValue, isOvertime ? `+${state.countdownText}` : state.countdownText);
+  setHidden(postWorkActions, !afterWork);
+  setHidden(countdownValue, state.phase === "off-work");
+  setPressed(chooseOvertimeBtn, isOvertime);
+  setPressed(chooseOffBtn, state.phase === "off-work" && postWorkChoice === "off");
+  setWidth(progressFill, `${(state.progress * 100).toFixed(1)}%`);
+}
+
+function syncWorkBar(): void {
   setText(workStartLabel, schedule.workStart);
   setText(workEndLabel, schedule.workEnd);
 }
 
 function choosePostWork(choice: PostWorkChoice): void {
+  if (postWorkChoice === choice) return;
   postWorkChoice = choice;
-  records[currentDateKey] = { choice, decidedAt: Date.now() };
-  void store.set("records", records);
+  records = withChoice(records, currentDateKey, choice, Date.now());
+  save("records", records);
   renderClock();
+}
+
+/** Re-render just after every wall-clock second: fewer wakeups than polling, and the seconds digit never lags. */
+function tickEverySecond(): void {
+  renderClock();
+  window.setTimeout(tickEverySecond, 1000 - (Date.now() % 1000));
+}
+
+// ---------- Time fields & picker ----------
+
+const PICKER_MINUTE_STEP = 5;
+const PICKER_HOURS = Array.from({ length: 24 }, (_, hour) => hour);
+const PICKER_MINUTES = Array.from({ length: 60 / PICKER_MINUTE_STEP }, (_, index) => index * PICKER_MINUTE_STEP);
+
+let pickerField: TimeFieldKey | null = null;
+let pickerValue = "00:00";
+
+function timeFieldValue(key: TimeFieldKey): string {
+  return timeFields[key].dataset.value ?? "00:00";
+}
+
+function setTimeFieldValue(key: TimeFieldKey, value: string): void {
+  const field = timeFields[key];
+  field.dataset.value = value;
+  const display = field.querySelector<HTMLButtonElement>("[data-role='display']");
+  if (display) display.textContent = value;
+}
+
+function syncLunchInputsDisabled(): void {
+  const disabled = !schedule.lunchEnabled;
+  for (const key of ["lunchStart", "lunchEnd"] as const) {
+    const field = timeFields[key];
+    field.classList.toggle("disabled", disabled);
+    field.querySelectorAll<HTMLButtonElement>("button").forEach((button) => {
+      button.disabled = disabled;
+    });
+  }
+}
+
+function bindTimeFields(): void {
+  for (const key of TIME_FIELD_KEYS) {
+    timeFields[key].addEventListener("click", (event) => {
+      const target = event.target as HTMLElement;
+      const stepButton = target.closest<HTMLButtonElement>("[data-step]");
+      if (stepButton) {
+        setTimeFieldValue(key, shiftTime(timeFieldValue(key), Number(stepButton.dataset.step)));
+        applyForm();
+      } else if (target.closest("[data-role='display']")) {
+        openPicker(key);
+      }
+    });
+  }
+}
+
+function buildPickerOptions(): void {
+  for (const hour of PICKER_HOURS) pickerHours.append(pickerOption(hour, "hours"));
+  for (const minute of PICKER_MINUTES) pickerMinutes.append(pickerOption(minute, "minutes"));
+}
+
+function pickerOption(value: number, part: "hours" | "minutes"): HTMLButtonElement {
+  const option = document.createElement("button");
+  option.type = "button";
+  option.className = "picker-option";
+  option.dataset.value = String(value);
+  option.textContent = String(value).padStart(2, "0");
+  option.addEventListener("click", () => {
+    pickerValue = replaceTimePart(pickerValue, part, value);
+    renderPicker();
+    if (part === "minutes") confirmPicker(); // picking the minute completes the selection
+  });
+  return option;
+}
+
+function openPicker(key: TimeFieldKey): void {
+  pickerField = key;
+  pickerValue = timeFieldValue(key);
+  pickerTitle.textContent = TIME_FIELD_TITLES[key];
+  renderPicker();
+  setHidden(pickerSheet, false);
+  scrollPickerToSelection();
+}
+
+function renderPicker(): void {
+  pickerCurrent.textContent = pickerValue;
+  const [hours, minutes] = pickerValue.split(":").map(Number);
+  markPickerSelection(pickerHours, hours);
+  markPickerSelection(pickerMinutes, minutes);
+}
+
+function markPickerSelection(column: HTMLElement, selectedValue: number): void {
+  column.querySelectorAll<HTMLButtonElement>(".picker-option").forEach((option) => {
+    const selected = Number(option.dataset.value) === selectedValue;
+    option.classList.toggle("selected", selected);
+    option.setAttribute("aria-pressed", String(selected));
+  });
+}
+
+function scrollPickerToSelection(): void {
+  for (const column of [pickerHours, pickerMinutes]) {
+    const selected = column.querySelector<HTMLElement>(".picker-option.selected");
+    if (selected) column.scrollTop = selected.offsetTop - column.clientHeight / 2 + selected.offsetHeight / 2;
+  }
+}
+
+function confirmPicker(): void {
+  if (!pickerField) return;
+  setTimeFieldValue(pickerField, pickerValue);
+  closePicker();
+  applyForm();
+}
+
+function closePicker(): void {
+  if (!pickerSheet.classList.contains("hidden")) setHidden(pickerSheet, true);
+  pickerField = null;
 }
 
 // ---------- Settings form ----------
 
-function syncLunchInputsDisabled(): void {
-  inputLunchStart.disabled = !schedule.lunchEnabled;
-  inputLunchEnd.disabled = !schedule.lunchEnabled;
-}
-
 function syncForm(): void {
-  inputWorkStart.value = schedule.workStart;
-  inputWorkEnd.value = schedule.workEnd;
+  for (const key of TIME_FIELD_KEYS) setTimeFieldValue(key, schedule[key]);
   inputLunchEnabled.checked = schedule.lunchEnabled;
-  inputLunchStart.value = schedule.lunchStart;
-  inputLunchEnd.value = schedule.lunchEnd;
   syncLunchInputsDisabled();
   inputAlwaysOnTop.checked = alwaysOnTop;
   for (const chip of dayChips) {
@@ -158,11 +309,11 @@ function syncForm(): void {
 
 function readForm(): Schedule {
   return {
-    workStart: inputWorkStart.value,
-    workEnd: inputWorkEnd.value,
+    workStart: timeFieldValue("workStart"),
+    workEnd: timeFieldValue("workEnd"),
     lunchEnabled: inputLunchEnabled.checked,
-    lunchStart: inputLunchStart.value,
-    lunchEnd: inputLunchEnd.value,
+    lunchStart: timeFieldValue("lunchStart"),
+    lunchEnd: timeFieldValue("lunchEnd"),
     workdays: dayChips.filter((chip) => chip.classList.contains("active")).map((chip) => Number(chip.dataset.day)),
   };
 }
@@ -177,7 +328,8 @@ function applyForm(): void {
   formError.textContent = "";
   schedule = candidate;
   syncLunchInputsDisabled();
-  void store.set("schedule", schedule);
+  syncWorkBar();
+  save("schedule", schedule);
   renderClock();
 }
 
@@ -190,15 +342,38 @@ function onDayChipClick(event: MouseEvent): void {
   applyForm();
 }
 
-async function setSettingsOpen(open: boolean): Promise<void> {
+async function applyAlwaysOnTop(): Promise<void> {
+  const next = inputAlwaysOnTop.checked;
+  try {
+    await appWindow.setAlwaysOnTop(next);
+  } catch (error) {
+    inputAlwaysOnTop.checked = alwaysOnTop;
+    console.error("Failed to toggle always-on-top", error);
+    return;
+  }
+  alwaysOnTop = next;
+  save("alwaysOnTop", alwaysOnTop);
+}
+
+// ---------- Window ----------
+
+function setSettingsOpen(open: boolean): void {
+  // Serialize transitions so quick clicks cannot interleave resize/move calls.
+  settingsTransition = settingsTransition
+    .then(() => transitionSettings(open))
+    .catch((error) => console.error("Failed to switch view", error));
+}
+
+async function transitionSettings(open: boolean): Promise<void> {
   if (settingsOpen === open) return;
   settingsOpen = open;
+  closePicker();
   if (open) {
     syncForm();
     clockPositionBeforeSettings = await appWindow.outerPosition();
   }
-  clockCard.classList.toggle("hidden", open);
-  settingsView.classList.toggle("hidden", !open);
+  setHidden(clockCard, open);
+  setHidden(settingsView, !open);
   const size = open ? SETTINGS_SIZE : CLOCK_SIZE;
   await appWindow.setSize(new LogicalSize(size.width, size.height));
   if (open) {
@@ -222,8 +397,6 @@ async function keepSettingsOnScreen(): Promise<void> {
   const y = Math.max(monitor.position.y, clockBottom - settingsHeight);
   await appWindow.setPosition(new PhysicalPosition(clockPositionBeforeSettings.x, y));
 }
-
-// ---------- Window ----------
 
 async function restorePosition(): Promise<void> {
   const position = await store.get<{ x: number; y: number }>("position");
@@ -257,45 +430,54 @@ async function moveToBottomRight(): Promise<void> {
   await appWindow.setPosition(new PhysicalPosition(x, y));
 }
 
-async function main(): Promise<void> {
-  store = await load("store.json", { autoSave: 200 });
-
-  schedule = sanitizeSchedule(await store.get<Partial<Schedule>>("schedule"));
-  alwaysOnTop = (await store.get<boolean>("alwaysOnTop")) ?? true;
-  records = (await store.get<Record<string, DailyRecord>>("records")) ?? {};
-  await appWindow.setAlwaysOnTop(alwaysOnTop);
-  await restorePosition();
-  await appWindow.show();
-
+async function trackPosition(): Promise<void> {
   let saveTimer: number | undefined;
   await appWindow.onMoved(({ payload }) => {
     if (settingsOpen) return; // temporary shifts while the settings panel is open are not the clock position
     window.clearTimeout(saveTimer);
-    saveTimer = window.setTimeout(() => {
-      void store.set("position", { x: payload.x, y: payload.y });
-    }, 300);
+    saveTimer = window.setTimeout(() => save("position", { x: payload.x, y: payload.y }), POSITION_SAVE_DELAY);
   });
+}
 
-  byId("open-settings").addEventListener("click", () => void setSettingsOpen(true));
-  byId("close-settings").addEventListener("click", () => void setSettingsOpen(false));
-  byId("quit-app").addEventListener("click", () => void appWindow.close());
+// ---------- Bootstrap ----------
+
+async function loadInitialState(): Promise<void> {
+  store = await load("store.json", { autoSave: 200 });
+  schedule = normalizeSchedule(await store.get<unknown>("schedule"));
+  alwaysOnTop = (await store.get<boolean>("alwaysOnTop")) ?? true;
+  records = normalizeRecords(await store.get<unknown>("records"));
+}
+
+function bindEvents(): void {
+  openSettingsBtn.addEventListener("click", () => setSettingsOpen(true));
+  closeSettingsBtn.addEventListener("click", () => setSettingsOpen(false));
+  quitBtn.addEventListener("click", () => void appWindow.close());
   chooseOvertimeBtn.addEventListener("click", () => choosePostWork("overtime"));
   chooseOffBtn.addEventListener("click", () => choosePostWork("off"));
 
-  for (const input of [inputWorkStart, inputWorkEnd, inputLunchStart, inputLunchEnd, inputLunchEnabled]) {
-    input.addEventListener("change", applyForm);
-  }
-  inputAlwaysOnTop.addEventListener("change", async () => {
-    alwaysOnTop = inputAlwaysOnTop.checked;
-    await appWindow.setAlwaysOnTop(alwaysOnTop);
-    void store.set("alwaysOnTop", alwaysOnTop);
-  });
+  inputLunchEnabled.addEventListener("change", applyForm);
+  inputAlwaysOnTop.addEventListener("change", () => void applyAlwaysOnTop());
   for (const chip of dayChips) {
     chip.addEventListener("click", onDayChipClick);
   }
 
-  renderClock();
-  window.setInterval(renderClock, 250);
+  buildPickerOptions();
+  bindTimeFields();
+  pickerDone.addEventListener("click", confirmPicker);
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !pickerSheet.classList.contains("hidden")) closePicker();
+  });
 }
 
-void main();
+async function main(): Promise<void> {
+  await loadInitialState();
+  await appWindow.setAlwaysOnTop(alwaysOnTop);
+  await restorePosition();
+  await appWindow.show();
+  await trackPosition();
+  bindEvents();
+  syncWorkBar();
+  tickEverySecond();
+}
+
+void main().catch((error) => console.error("Offclock failed to start", error));

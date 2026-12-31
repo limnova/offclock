@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DEFAULT_SCHEDULE, evaluate, validateSchedule, type Schedule } from "../src/schedule.ts";
+import {
+  DEFAULT_SCHEDULE,
+  evaluate,
+  normalizeSchedule,
+  replaceTimePart,
+  shiftTime,
+  validateSchedule,
+  type Schedule,
+} from "../src/schedule.ts";
 
 // 2026-12-31 is a Thursday. Defaults: 09:30–18:30, lunch 12:30–14:00, Mon–Fri.
 const at = (y: number, m: number, d: number, hh: number, mm: number, ss = 0) =>
@@ -77,6 +85,50 @@ test("disabling lunch counts the whole span as working time", () => {
   const state = evaluate(at(2026, 12, 31, 13, 0), schedule);
   assert.equal(state.phase, "working");
   assert.ok(Math.abs(state.progress - 3.5 / 9) < 1e-9);
+});
+
+test("normalizeSchedule falls back to defaults for missing or corrupted data", () => {
+  assert.deepEqual(normalizeSchedule(undefined), DEFAULT_SCHEDULE);
+  assert.deepEqual(normalizeSchedule(null), DEFAULT_SCHEDULE);
+  assert.deepEqual(normalizeSchedule("garbage"), DEFAULT_SCHEDULE);
+  assert.deepEqual(normalizeSchedule({ workStart: "9:30", workEnd: 123 }), DEFAULT_SCHEDULE);
+  assert.deepEqual(normalizeSchedule({ ...DEFAULT_SCHEDULE, workEnd: "09:00" }), DEFAULT_SCHEDULE);
+  assert.deepEqual(normalizeSchedule({ ...DEFAULT_SCHEDULE, workdays: [] }), DEFAULT_SCHEDULE);
+});
+
+test("normalizeSchedule merges valid fields and cleans workdays", () => {
+  const normalized = normalizeSchedule({
+    workStart: "10:00",
+    workEnd: "19:00",
+    lunchEnabled: false,
+    lunchStart: "oops",
+    lunchEnd: "14:30",
+    workdays: [5, 1, 5, 9, -1, "3", 1.5, 3],
+  });
+  assert.deepEqual(normalized, {
+    workStart: "10:00",
+    workEnd: "19:00",
+    lunchEnabled: false,
+    lunchStart: DEFAULT_SCHEDULE.lunchStart,
+    lunchEnd: "14:30",
+    workdays: [1, 3, 5],
+  });
+});
+
+test("shiftTime moves by minutes and wraps around midnight", () => {
+  assert.equal(shiftTime("09:30", 15), "09:45");
+  assert.equal(shiftTime("09:30", -15), "09:15");
+  assert.equal(shiftTime("09:30", -120), "07:30");
+  assert.equal(shiftTime("23:45", 15), "00:00");
+  assert.equal(shiftTime("00:00", -15), "23:45");
+  assert.equal(shiftTime("18:30", 30), "19:00");
+});
+
+test("replaceTimePart changes only the requested part", () => {
+  assert.equal(replaceTimePart("09:30", "hours", 18), "18:30");
+  assert.equal(replaceTimePart("09:30", "minutes", 5), "09:05");
+  assert.equal(replaceTimePart("00:00", "hours", 23), "23:00");
+  assert.equal(replaceTimePart("12:45", "minutes", 0), "12:00");
 });
 
 test("validation rejects impossible schedules", () => {

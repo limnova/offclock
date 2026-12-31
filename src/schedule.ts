@@ -43,6 +43,26 @@ function toSeconds(hhmm: string): number {
   return hours * 3600 + minutes * 60;
 }
 
+function minutesToTime(totalMinutes: number): string {
+  const normalized = ((totalMinutes % 1440) + 1440) % 1440;
+  const hours = Math.floor(normalized / 60);
+  const minutes = normalized % 60;
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+}
+
+/** Move a "HH:MM" time by whole minutes, wrapping around midnight. */
+export function shiftTime(hhmm: string, deltaMinutes: number): string {
+  return minutesToTime(toSeconds(hhmm) / 60 + deltaMinutes);
+}
+
+/** Replace only the hour or minute part of a "HH:MM" time. */
+export function replaceTimePart(hhmm: string, part: "hours" | "minutes", value: number): string {
+  const [hours, minutes] = hhmm.split(":").map(Number);
+  return part === "hours"
+    ? `${String(value).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`
+    : `${String(hours).padStart(2, "0")}:${String(value).padStart(2, "0")}`;
+}
+
 function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
 }
@@ -134,6 +154,35 @@ function offDayState(nowSec: number, today: number, schedule: Schedule, start: n
     };
   }
   return { phase: "off-day", progress: 0, targetLabel: "休息日", countdownText: "--:--:--" };
+}
+
+function isWeekday(value: unknown): value is number {
+  return Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 6;
+}
+
+/** Turn whatever is in the store into a valid schedule, falling back to defaults field by field. */
+export function normalizeSchedule(raw: unknown): Schedule {
+  const defaults = (): Schedule => ({ ...DEFAULT_SCHEDULE, workdays: [...DEFAULT_SCHEDULE.workdays] });
+  if (typeof raw !== "object" || raw === null) return defaults();
+
+  const saved = raw as Record<string, unknown>;
+  const pickTime = (key: keyof Schedule): string => {
+    const value = saved[key];
+    return typeof value === "string" && isValidTime(value) ? value : (DEFAULT_SCHEDULE[key] as string);
+  };
+  const workdays = Array.isArray(saved.workdays)
+    ? [...new Set(saved.workdays.filter(isWeekday))].sort((a, b) => a - b)
+    : [...DEFAULT_SCHEDULE.workdays];
+
+  const candidate: Schedule = {
+    workStart: pickTime("workStart"),
+    workEnd: pickTime("workEnd"),
+    lunchEnabled: typeof saved.lunchEnabled === "boolean" ? saved.lunchEnabled : DEFAULT_SCHEDULE.lunchEnabled,
+    lunchStart: pickTime("lunchStart"),
+    lunchEnd: pickTime("lunchEnd"),
+    workdays,
+  };
+  return validateSchedule(candidate) === null ? candidate : defaults();
 }
 
 export function validateSchedule(candidate: Schedule): string | null {
