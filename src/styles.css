@@ -1,0 +1,339 @@
+:root {
+  --text: #f4f6fb;
+  --muted: rgba(244, 246, 251, 0.56);
+  --faint: rgba(244, 246, 251, 0.32);
+  --surface: rgba(255, 255, 255, 0.07);
+  --surface-border: rgba(255, 255, 255, 0.1);
+  --danger: #fb7185;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+body {
+  font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+  cursor: default;
+}
+
+.hidden {
+  display: none !important;
+}
+
+.card {
+  height: 100vh;
+  border-radius: 20px;
+  border: 1px solid var(--surface-border);
+  background: linear-gradient(160deg, #1b2030, #0c0f17);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Phase accent colors */
+.card[data-phase="working"] { --accent: #34d399; }
+.card[data-phase="lunch"] { --accent: #fbbf24; }
+.card[data-phase="before-work"] { --accent: #60a5fa; }
+.card[data-phase="overtime"] { --accent: #fb7185; }
+.card[data-phase="off-day"] { --accent: #94a3b8; }
+
+/* ---------- Clock card ---------- */
+
+.clock-card {
+  justify-content: space-between;
+}
+
+.card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 24px;
+  flex-shrink: 0;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 8px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--surface-border);
+  font-size: 12px;
+  line-height: 1;
+  color: var(--text);
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.icon-btn:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.drag-handle {
+  cursor: grab;
+}
+
+.drag-handle:active {
+  cursor: grabbing;
+}
+
+.clock {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.clock-time {
+  font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  font-size: 54px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -1px;
+  font-variant-numeric: tabular-nums;
+}
+
+.clock-seconds {
+  font-size: 20px;
+  font-weight: 500;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.countdown {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.countdown-label {
+  font-size: 12px;
+  letter-spacing: 0.5px;
+  color: var(--muted);
+}
+
+.countdown-value {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  transition: color 0.3s ease;
+}
+
+.workbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.progress {
+  flex: 1;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  width: 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 45%, transparent), var(--accent));
+  transition: width 0.4s ease, background 0.3s ease;
+}
+
+/* ---------- Settings card ---------- */
+
+.settings-card {
+  gap: 9px;
+}
+
+.settings-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.field-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.field-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 26px;
+}
+
+.field-label {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+input[type="time"] {
+  background: var(--surface);
+  border: 1px solid var(--surface-border);
+  border-radius: 8px;
+  padding: 3px 6px;
+  height: 28px;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color-scheme: dark;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+input[type="time"]:focus {
+  border-color: color-mix(in srgb, var(--accent, #60a5fa) 70%, transparent);
+}
+
+input[type="time"]:disabled {
+  opacity: 0.4;
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.lunch-times {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.lunch-times input[type="time"] {
+  width: 86px;
+}
+
+.dash {
+  color: var(--faint);
+  font-size: 12px;
+}
+
+.day-chips {
+  display: flex;
+  gap: 5px;
+}
+
+.day-chip {
+  flex: 1;
+  height: 26px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--surface-border);
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.day-chip:hover {
+  color: var(--text);
+}
+
+.day-chip.active {
+  background: color-mix(in srgb, #60a5fa 26%, transparent);
+  border-color: color-mix(in srgb, #60a5fa 65%, transparent);
+  color: var(--text);
+}
+
+input[type="checkbox"] {
+  accent-color: #60a5fa;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  cursor: pointer;
+}
+
+.form-error {
+  margin: 0;
+  min-height: 16px;
+  font-size: 11.5px;
+  line-height: 16px;
+  color: var(--danger);
+}
+
+.settings-footer {
+  margin-top: auto;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.text-btn {
+  border: none;
+  background: transparent;
+  padding: 4px 8px;
+  border-radius: 7px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.text-btn.danger {
+  color: var(--danger);
+}
+
+.text-btn.danger:hover {
+  background: rgba(251, 113, 133, 0.14);
+}

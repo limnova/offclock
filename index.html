@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Offclock</title>
+  </head>
+  <body>
+    <section class="card clock-card" id="clock-card" data-phase="working">
+      <header class="card-header">
+        <span class="status-pill"><span class="dot"></span><span id="status-text">工作中</span></span>
+        <div class="header-actions">
+          <button class="icon-btn drag-handle" id="drag-handle" type="button" title="按住拖动" aria-label="按住拖动" data-tauri-drag-region="deep">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+              <circle cx="9" cy="6" r="1.6" />
+              <circle cx="15" cy="6" r="1.6" />
+              <circle cx="9" cy="12" r="1.6" />
+              <circle cx="15" cy="12" r="1.6" />
+              <circle cx="9" cy="18" r="1.6" />
+              <circle cx="15" cy="18" r="1.6" />
+            </svg>
+          </button>
+          <button class="icon-btn" id="open-settings" type="button" title="设置" aria-label="设置">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="clock">
+        <span class="clock-time" id="clock-time">00:00</span>
+        <span class="clock-seconds" id="clock-seconds">00</span>
+      </div>
+
+      <div class="countdown">
+        <span class="countdown-label" id="countdown-label">距下班</span>
+        <span class="countdown-value" id="countdown-value">00:00:00</span>
+      </div>
+
+      <div class="workbar">
+        <span id="work-start-label">09:00</span>
+        <div class="progress"><div class="progress-fill" id="progress-fill"></div></div>
+        <span id="work-end-label">18:00</span>
+      </div>
+    </section>
+
+    <section class="card settings-card hidden" id="settings-view">
+      <header class="card-header">
+        <span class="settings-title">设置</span>
+        <button class="icon-btn" id="close-settings" type="button" title="完成" aria-label="完成">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="20 6 9 17 4 12" />
+          </svg>
+        </button>
+      </header>
+
+      <div class="field-grid">
+        <label class="field">
+          <span class="field-label">上班时间</span>
+          <input type="time" id="input-work-start" />
+        </label>
+        <label class="field">
+          <span class="field-label">下班时间</span>
+          <input type="time" id="input-work-end" />
+        </label>
+      </div>
+
+      <div class="field-row">
+        <label class="check">
+          <input type="checkbox" id="input-lunch-enabled" />
+          <span class="field-label">午休</span>
+        </label>
+        <div class="lunch-times">
+          <input type="time" id="input-lunch-start" aria-label="午休开始" />
+          <span class="dash">–</span>
+          <input type="time" id="input-lunch-end" aria-label="午休结束" />
+        </div>
+      </div>
+
+      <div class="field">
+        <span class="field-label">工作日</span>
+        <div class="day-chips" id="day-chips">
+          <button type="button" class="day-chip" data-day="1">一</button>
+          <button type="button" class="day-chip" data-day="2">二</button>
+          <button type="button" class="day-chip" data-day="3">三</button>
+          <button type="button" class="day-chip" data-day="4">四</button>
+          <button type="button" class="day-chip" data-day="5">五</button>
+          <button type="button" class="day-chip" data-day="6">六</button>
+          <button type="button" class="day-chip" data-day="0">日</button>
+        </div>
+      </div>
+
+      <div class="field-row">
+        <span class="field-label">窗口置顶</span>
+        <input type="checkbox" class="toggle" id="input-always-on-top" />
+      </div>
+
+      <p class="form-error" id="form-error" role="alert"></p>
+
+      <footer class="settings-footer">
+        <button class="text-btn danger" id="quit-app" type="button">退出应用</button>
+      </footer>
+    </section>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
