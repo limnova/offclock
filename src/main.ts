@@ -13,6 +13,7 @@ import {
   isValidTime,
   validateSchedule,
   type Phase,
+  type PostWorkChoice,
   type Schedule,
 } from "./schedule";
 import "./styles.css";
@@ -25,8 +26,14 @@ const PHASE_LABELS: Record<Phase, string> = {
   working: "工作中",
   lunch: "午休中",
   overtime: "加班中",
+  "off-work": "已下班",
   "off-day": "休息日",
 };
+
+interface DailyRecord {
+  choice: PostWorkChoice;
+  decidedAt: number;
+}
 
 const appWindow = getCurrentWindow();
 
@@ -43,6 +50,9 @@ const clockTime = byId("clock-time");
 const clockSeconds = byId("clock-seconds");
 const countdownLabel = byId("countdown-label");
 const countdownValue = byId("countdown-value");
+const postWorkActions = byId("post-work-actions");
+const chooseOvertimeBtn = byId<HTMLButtonElement>("choose-overtime");
+const chooseOffBtn = byId<HTMLButtonElement>("choose-off");
 const progressFill = byId("progress-fill");
 const workStartLabel = byId("work-start-label");
 const workEndLabel = byId("work-end-label");
@@ -61,8 +71,15 @@ let alwaysOnTop = true;
 let store: Store;
 let settingsOpen = false;
 let clockPositionBeforeSettings: PhysicalPosition | null = null;
+let records: Record<string, DailyRecord> = {};
+let currentDateKey = "";
+let postWorkChoice: PostWorkChoice | null = null;
 
 const pad2 = (value: number) => String(value).padStart(2, "0");
+
+function localDateKey(date: Date): string {
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+}
 
 function setText(node: HTMLElement, text: string): void {
   if (node.textContent !== text) node.textContent = text;
@@ -88,16 +105,34 @@ function sanitizeSchedule(raw: Partial<Schedule> | null | undefined): Schedule {
 
 function renderClock(): void {
   const now = new Date();
-  const state = evaluate(now, schedule);
+  const dateKey = localDateKey(now);
+  if (dateKey !== currentDateKey) {
+    currentDateKey = dateKey;
+    postWorkChoice = records[dateKey]?.choice ?? null;
+  }
+
+  const state = evaluate(now, schedule, postWorkChoice);
+  const afterWork = state.phase === "overtime" || state.phase === "off-work";
   clockCard.dataset.phase = state.phase;
   setText(clockTime, `${pad2(now.getHours())}:${pad2(now.getMinutes())}`);
   setText(clockSeconds, pad2(now.getSeconds()));
   setText(statusText, PHASE_LABELS[state.phase]);
   setText(countdownLabel, state.targetLabel);
   setText(countdownValue, state.phase === "overtime" ? `+${state.countdownText}` : state.countdownText);
+  postWorkActions.classList.toggle("hidden", !afterWork);
+  countdownValue.classList.toggle("hidden", state.phase === "off-work");
+  chooseOvertimeBtn.classList.toggle("active", state.phase === "overtime");
+  chooseOffBtn.classList.toggle("active", state.phase === "off-work" && postWorkChoice === "off");
   progressFill.style.width = `${(state.progress * 100).toFixed(1)}%`;
   setText(workStartLabel, schedule.workStart);
   setText(workEndLabel, schedule.workEnd);
+}
+
+function choosePostWork(choice: PostWorkChoice): void {
+  postWorkChoice = choice;
+  records[currentDateKey] = { choice, decidedAt: Date.now() };
+  void store.set("records", records);
+  renderClock();
 }
 
 // ---------- Settings form ----------
@@ -227,6 +262,7 @@ async function main(): Promise<void> {
 
   schedule = sanitizeSchedule(await store.get<Partial<Schedule>>("schedule"));
   alwaysOnTop = (await store.get<boolean>("alwaysOnTop")) ?? true;
+  records = (await store.get<Record<string, DailyRecord>>("records")) ?? {};
   await appWindow.setAlwaysOnTop(alwaysOnTop);
   await restorePosition();
   await appWindow.show();
@@ -243,6 +279,8 @@ async function main(): Promise<void> {
   byId("open-settings").addEventListener("click", () => void setSettingsOpen(true));
   byId("close-settings").addEventListener("click", () => void setSettingsOpen(false));
   byId("quit-app").addEventListener("click", () => void appWindow.close());
+  chooseOvertimeBtn.addEventListener("click", () => choosePostWork("overtime"));
+  chooseOffBtn.addEventListener("click", () => choosePostWork("off"));
 
   for (const input of [inputWorkStart, inputWorkEnd, inputLunchStart, inputLunchEnd, inputLunchEnabled]) {
     input.addEventListener("change", applyForm);

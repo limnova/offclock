@@ -17,7 +17,10 @@ export const DEFAULT_SCHEDULE: Schedule = {
   workdays: [1, 2, 3, 4, 5],
 };
 
-export type Phase = "off-day" | "before-work" | "working" | "lunch" | "overtime";
+export type Phase = "off-day" | "before-work" | "working" | "lunch" | "overtime" | "off-work";
+
+/** What the user picked after the workday ended: keep counting overtime, or stop counting. */
+export type PostWorkChoice = "overtime" | "off";
 
 export interface WorkdayState {
   phase: Phase;
@@ -70,7 +73,11 @@ function lunchWindow(schedule: Schedule, start: number, end: number): LunchWindo
   return lunchEnd > lunchStart ? { start: lunchStart, end: lunchEnd } : null;
 }
 
-export function evaluate(now: Date, schedule: Schedule): WorkdayState {
+export function evaluate(
+  now: Date,
+  schedule: Schedule,
+  postWorkChoice: PostWorkChoice | null = null,
+): WorkdayState {
   const nowSec = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
   const start = toSeconds(schedule.workStart);
   const end = toSeconds(schedule.workEnd);
@@ -88,12 +95,15 @@ export function evaluate(now: Date, schedule: Schedule): WorkdayState {
     };
   }
   if (nowSec >= end) {
-    return {
-      phase: "overtime",
-      progress: 1,
-      targetLabel: "已加班",
-      countdownText: formatDuration(nowSec - end),
-    };
+    if (postWorkChoice === "overtime") {
+      return {
+        phase: "overtime",
+        progress: 1,
+        targetLabel: "已加班",
+        countdownText: formatDuration(nowSec - end),
+      };
+    }
+    return { phase: "off-work", progress: 1, targetLabel: "已下班", countdownText: "--:--:--" };
   }
 
   const lunch = lunchWindow(schedule, start, end);

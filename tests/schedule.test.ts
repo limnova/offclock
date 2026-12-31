@@ -35,14 +35,26 @@ test("afternoon progress excludes lunch", () => {
   assert.ok(Math.abs(state.progress - 5 / 7.5) < 1e-9);
 });
 
-test("after the end time shows overtime", () => {
+test("after the end time waits for a choice and does not count by default", () => {
   let state = evaluate(at(2026, 12, 31, 18, 30), DEFAULT_SCHEDULE);
+  assert.equal(state.phase, "off-work");
+  assert.equal(state.targetLabel, "已下班");
+  assert.equal(state.countdownText, "--:--:--");
+  assert.equal(state.progress, 1);
+
+  state = evaluate(at(2026, 12, 31, 19, 30, 5), DEFAULT_SCHEDULE, "off");
+  assert.equal(state.phase, "off-work");
+  assert.equal(state.countdownText, "--:--:--");
+});
+
+test("choosing overtime counts up from the end time", () => {
+  let state = evaluate(at(2026, 12, 31, 18, 30), DEFAULT_SCHEDULE, "overtime");
   assert.equal(state.phase, "overtime");
   assert.equal(state.targetLabel, "已加班");
   assert.equal(state.countdownText, "00:00:00");
   assert.equal(state.progress, 1);
 
-  state = evaluate(at(2026, 12, 31, 19, 30, 5), DEFAULT_SCHEDULE);
+  state = evaluate(at(2026, 12, 31, 19, 30, 5), DEFAULT_SCHEDULE, "overtime");
   assert.equal(state.countdownText, "01:00:05");
 });
 

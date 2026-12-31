@@ -48,6 +48,7 @@ body {
 .card[data-phase="lunch"] { --accent: #fbbf24; }
 .card[data-phase="before-work"] { --accent: #60a5fa; }
 .card[data-phase="overtime"] { --accent: #fb7185; }
+.card[data-phase="off-work"] { --accent: #94a3b8; }
 .card[data-phase="off-day"] { --accent: #94a3b8; }
 
 /* ---------- Clock card ---------- */
@@ -143,8 +144,9 @@ body {
 
 .countdown {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
+  min-height: 26px;
 }
 
 .countdown-label {
@@ -153,12 +155,46 @@ body {
   color: var(--muted);
 }
 
+.countdown-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .countdown-value {
   font-size: 18px;
   font-weight: 600;
   color: var(--accent);
   font-variant-numeric: tabular-nums;
   transition: color 0.3s ease;
+}
+
+.post-work-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.choice-btn {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--surface-border);
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.choice-btn:hover {
+  color: var(--text);
+}
+
+.choice-btn.active {
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 65%, transparent);
+  color: var(--text);
 }
 
 .workbar {
